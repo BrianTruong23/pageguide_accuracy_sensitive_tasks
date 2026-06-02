@@ -1,0 +1,2 @@
+id,url,domain,question,choice_A,choice_B,choice_C,choice_D,correct_choice,evidence_span,evidence_selector
+pg-6fe3070794ef,websites/Acetaminophen Level： MedlinePlus Medical Test (6_2_2026 3：13：39 PM).html,medical,Question 2,A,B,C,D,A,keep up if you're taking medicines containing acetaminophen for an extended time.,div#mplus-content > div:nth-of-type(2) > article > div:nth-of-type(2) > section:nth-of-type(1) > div > p:nth-of-type(4)

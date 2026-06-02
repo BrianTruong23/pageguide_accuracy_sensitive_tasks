@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      html,
+      body {
+        width: 100%;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      .viewer-shell {
+        width: 100%;
+        background: #ffffff;
+        border: 1px solid #d8dee8;
+        border-radius: 8px;
+        overflow: hidden;
+        box-sizing: border-box;
+      }
+
+      .viewer-toolbar {
+        min-height: 42px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 8px 10px;
+        border-bottom: 1px solid #d8dee8;
+        background: #f8fafc;
+        color: #475569;
+        font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        box-sizing: border-box;
+      }
+
+      .viewer-toolbar button {
+        border: 1px solid #1d4ed8;
+        background: #2563eb;
+        color: #ffffff;
+        border-radius: 6px;
+        padding: 7px 11px;
+        font-weight: 650;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      .viewer-toolbar button:hover {
+        background: #1d4ed8;
+      }
+
+      .viewer-status {
+        color: #64748b;
+        font-size: 12px;
+      }
+
+      #page-frame {
+        display: block;
+        width: 100%;
+        border: 0;
+        background: #ffffff;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="viewer-shell">
+      <div class="viewer-toolbar">
+        <span>Select text in the page, then click Use selected text.</span>
+        <button id="capture-selection" type="button">Use selected text</button>
+        <span id="viewer-status" class="viewer-status"></span>
+      </div>
+      <iframe id="page-frame" title="Saved webpage preview"></iframe>
+    </div>
+
+    <script>
+      const READY = "streamlit:componentReady";
+      const RENDER = "streamlit:render";
+      const SET_VALUE = "streamlit:setComponentValue";
+      const SET_HEIGHT = "streamlit:setFrameHeight";
+
+      const button = document.getElementById("capture-selection");
+      const frame = document.getElementById("page-frame");
+      const statusEl = document.getElementById("viewer-status");
+
+      let args = {};
+
+      function postStreamlitMessage(type, payload = {}) {
+        window.parent.postMessage(
+          {
+            isStreamlitMessage: true,
+            type,
+            ...payload,
+          },
+          "*"
+        );
+      }
+
+      function setFrameHeight(height) {
+        postStreamlitMessage(SET_HEIGHT, { height });
+      }
+
+      function setComponentValue(value) {
+        postStreamlitMessage(SET_VALUE, { value, dataType: "json" });
+      }
+
+      function cssPath(element) {
+        if (!element || element.nodeType !== 1) return "";
+        const parts = [];
+        while (element && element.nodeType === 1 && element.tagName.toLowerCase() !== "html") {
+          let selector = element.tagName.toLowerCase();
+          if (element.id) {
+            selector += "#" + CSS.escape(element.id);
+            parts.unshift(selector);
+            break;
+          }
+          const parent = element.parentElement;
+          if (parent) {
+            const siblings = Array.from(parent.children).filter((child) => child.tagName === element.tagName);
+            if (siblings.length > 1) {
+              selector += ":nth-of-type(" + (siblings.indexOf(element) + 1) + ")";
+            }
+          }
+          parts.unshift(selector);
+          element = parent;
+        }
+        return parts.join(" > ");
+      }
+
+      function shouldSkipTextNode(node) {
+        const parent = node.parentElement;
+        if (!parent) return true;
+        const tag = parent.tagName.toLowerCase();
+        return ["script", "style", "textarea", "input", "mark"].includes(tag);
+      }
+
+      function highlightOneSpan(doc, text) {
+        if (!text) return;
+        const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          if (!shouldSkipTextNode(node) && node.nodeValue.includes(text)) {
+            nodes.push(node);
+          }
+        }
+
+        nodes.forEach((node) => {
+          const fragment = doc.createDocumentFragment();
+          let remaining = node.nodeValue;
+          let index = remaining.indexOf(text);
+          while (index !== -1) {
+            if (index > 0) {
+              fragment.appendChild(doc.createTextNode(remaining.slice(0, index)));
+            }
+            const mark = doc.createElement("mark");
+            mark.className = "pageguide-evidence-highlight";
+            mark.textContent = text;
+            fragment.appendChild(mark);
+            remaining = remaining.slice(index + text.length);
+            index = remaining.indexOf(text);
+          }
+          if (remaining) {
+            fragment.appendChild(doc.createTextNode(remaining));
+          }
+          node.parentNode.replaceChild(fragment, node);
+        });
+      }
+
+      function applyPreviewSettings() {
+        try {
+          const doc = frame.contentDocument;
+          if (!doc || !doc.body) return;
+          doc.documentElement.style.zoom = String(args.preview_zoom || 1);
+          doc.body.style.maxWidth = "none";
+          doc.body.style.minWidth = String(args.preview_width || 750) + "px";
+        } catch (error) {}
+      }
+
+      function highlightEvidence() {
+        try {
+          const doc = frame.contentDocument;
+          const spans = args.evidence_spans || [];
+          if (!doc || !doc.body || !spans.length) return;
+          const style = doc.createElement("style");
+          style.textContent = `
+            mark.pageguide-evidence-highlight {
+              background: #fff176;
+              color: inherit;
+              outline: 2px solid #f59e0b;
+              border-radius: 3px;
+              padding: 0 2px;
+            }
+          `;
+          doc.head.appendChild(style);
+          spans.forEach((span) => highlightOneSpan(doc, span));
+        } catch (error) {}
+      }
+
+      function afterFrameLoad() {
+        applyPreviewSettings();
+        highlightEvidence();
+      }
+
+      function render(nextArgs) {
+        args = nextArgs || {};
+        const iframeHeight = Math.max((args.preview_height || 1700) - 64, 500);
+        frame.style.height = String(iframeHeight) + "px";
+        frame.style.minWidth = String(args.preview_width || 750) + "px";
+        statusEl.textContent = "";
+
+        frame.onload = afterFrameLoad;
+        if (args.html_content) {
+          frame.removeAttribute("src");
+          frame.srcdoc = args.html_content;
+        } else if (args.data_url) {
+          frame.removeAttribute("srcdoc");
+          frame.src = args.data_url;
+        }
+        setFrameHeight(args.preview_height || 1700);
+        setTimeout(afterFrameLoad, 250);
+      }
+
+      button.addEventListener("click", () => {
+        let selectedText = "";
+        let selector = "";
+        try {
+          const selection = frame.contentWindow.getSelection();
+          selectedText = selection ? selection.toString().trim() : "";
+          if (selection && selection.rangeCount > 0) {
+            const node = selection.getRangeAt(0).startContainer;
+            const element = node.nodeType === 1 ? node : node.parentElement;
+            selector = cssPath(element);
+          }
+        } catch (error) {
+          selectedText = "";
+          selector = "";
+        }
+
+        if (!selectedText) {
+          statusEl.textContent = "No text selected";
+          return;
+        }
+
+        statusEl.textContent = "Captured";
+        setComponentValue({
+          evidence_span: selectedText,
+          evidence_selector: selector,
+          event_id: Date.now().toString() + Math.random().toString(16).slice(2),
+        });
+      });
+
+      window.addEventListener("message", (event) => {
+        if (!event.data || event.data.type !== RENDER) return;
+        render(event.data.args || {});
+      });
+
+      postStreamlitMessage(READY, { apiVersion: 1 });
+    </script>
+  </body>
+</html>

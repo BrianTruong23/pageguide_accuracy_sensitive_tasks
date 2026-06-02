@@ -1,0 +1,17 @@
+[
+  {
+    "id": "pg-6fe3070794ef",
+    "url": "websites/Acetaminophen Level： MedlinePlus Medical Test (6_2_2026 3：13：39 PM).html",
+    "domain": "medical",
+    "question": "Question 2",
+    "choice_A": "A",
+    "choice_B": "B",
+    "choice_C": "C",
+    "choice_D": "D",
+    "correct_choice": "A",
+    "evidence_span": "keep up if you're taking medicines containing acetaminophen for an extended time.",
+    "evidence_selector": "div#mplus-content > div:nth-of-type(2) > article > div:nth-of-type(2) > section:nth-of-type(1) > div > p:nth-of-type(4)",
+    "created_at": "2026-06-02T20:56:24+00:00",
+    "updated_at": "2026-06-02T20:56:52+00:00"
+  }
+]
